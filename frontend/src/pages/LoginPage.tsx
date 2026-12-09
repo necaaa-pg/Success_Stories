@@ -100,8 +100,10 @@ export const LoginPage: React.FC = () => {
       }
     } else if (tokenParam && !userParam) {
       // If returning directly from Vaave SSO with raw token, forward to backend SSO callback to decrypt and authenticate
-      const backendBase = import.meta.env.VITE_API_URL || 'https://alumni-success-stories-backend.onrender.com';
-      window.location.href = `${backendBase}/sso?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(redirectParam)}` : ''}`;
+      const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const rawBase = import.meta.env.VITE_API_URL || (isLocalhost ? 'http://localhost:5000' : 'https://alumni-success-stories-backend.onrender.com');
+      const backendBase = rawBase.replace(/\/+$/, '');
+      window.location.href = `${backendBase}/api/dashboard/sso?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(redirectParam)}` : ''}`;
     }
   }, [searchParams, login, navigate]);
 

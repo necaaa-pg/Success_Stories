@@ -6,7 +6,7 @@ import { decryptSSOToken } from 'vaave-sso-sdk';
  * Base64 encodes it, and redirects to the frontend login page.
  */
 export const handleWebinarSSO = async (req, res) => {
-  const token = req.query.token;
+  const token = req.query.token || req.query.sso_token || req.body?.token;
 
   if (!token) {
     return res.status(400).json({

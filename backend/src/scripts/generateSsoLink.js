@@ -24,6 +24,10 @@ const targets = customRedirect ? [
     url: 'https://alumni-success-stories-backend.onrender.com/api/auth/sso/callback'
   },
   {
+    name: 'Alumni Project Render Backend /api/dashboard/sso',
+    url: 'https://alumni-success-stories-backend.onrender.com/api/dashboard/sso'
+  },
+  {
     name: 'Alumni Project Render Backend /sso (Legacy)',
     url: 'https://alumni-success-stories-backend.onrender.com/sso'
   },

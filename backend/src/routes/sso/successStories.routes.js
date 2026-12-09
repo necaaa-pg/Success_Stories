@@ -3,8 +3,8 @@ import { handleWebinarSSO } from '../../controller/sso/successStories.controller
 
 const router = express.Router();
 
-// Final endpoint: GET /api/stories/sso?token=VAAVE_TOKEN
-router.get('/sso', handleWebinarSSO);
-router.post('/sso', handleWebinarSSO);
+// Final endpoint: GET/POST /api/stories/sso, /api/dashboard/sso, /dashboard/sso?token=VAAVE_TOKEN
+router.all('/sso', handleWebinarSSO);
+router.all('/sso/callback', handleWebinarSSO);
 
 export default router;

@@ -102,9 +102,14 @@ app.use('/api/auth', authRoutes);
 app.use('/api/stories', successStoriesRoutes);
 app.use('/api/dashboard', successStoriesRoutes);
 app.use('/dashboard', successStoriesRoutes);
+app.all('/api/dashboard/sso', handleWebinarSSO);
+app.all('/api/dashboard/sso/callback', handleWebinarSSO);
+app.all('/dashboard/sso', handleWebinarSSO);
 
 // NEC Alumni Custom Path SSO Endpoints (/alumnimain/api/dashboard/sso & /alumnimain/api/nec/sso/newsite)
 app.all('/alumnimain/api/dashboard/sso', handleWebinarSSO);
+app.all('/alumnimain/api/dashboard/sso/callback', handleWebinarSSO);
+app.all('/alumnimain/api/auth/sso/callback', ssoCallbackHandler);
 app.all('/alumnimain/api/nec/sso/newsite', handleWebinarSSO);
 app.all('/alumnimain/api/nec/sso', handleWebinarSSO);
 app.all('/nec/sso/newsite', handleWebinarSSO);
