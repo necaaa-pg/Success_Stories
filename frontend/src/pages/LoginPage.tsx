@@ -24,7 +24,6 @@ export const LoginPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
-  const [ssoSubmitting, setSsoSubmitting] = useState(false);
 
   // Google OAuth Modal State
   const [showGoogleModal, setShowGoogleModal] = useState(false);
@@ -265,13 +264,6 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleSsoLogin = () => {
-    setError(null);
-    setSsoSubmitting(true);
-    // Official NEC Alumni Success Stories SSO link (unique callback to /api/auth/sso/callback)
-    window.location.href = 'https://alumni.nec.edu.in/sso/auth/pmGbbv39yFwZfOB6/aHR0cHM6Ly9hbHVtbmktc3VjY2Vzcy1zdG9yaWVzLWJhY2tlbmQub25yZW5kZXIuY29tL2FwaS9hdXRoL3Nzby9jYWxsYmFjaw==';
-  };
-
   const handleCustomClientIdSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customClientIdInput.trim()) {
@@ -479,24 +471,6 @@ export const LoginPage: React.FC = () => {
                 />
               </svg>
               <span className="font-semibold text-xs">Continue with Google</span>
-            </>
-          )}
-        </button>
-
-        {/* Vaave SSO / NEC Alumni Portal Login Button */}
-        <button
-          type="button"
-          onClick={handleSsoLogin}
-          disabled={ssoSubmitting || submitting || googleSubmitting}
-          aria-label="Continue with NEC Alumni SSO"
-          className="w-full mt-2.5 py-2.5 bg-gradient-to-r from-slate-900 to-indigo-950 hover:from-slate-800 hover:to-indigo-900 text-white font-medium text-xs rounded-lg shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-        >
-          {ssoSubmitting ? (
-            <span className="text-xs text-indigo-200">Connecting to NEC Alumni SSO...</span>
-          ) : (
-            <>
-              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="font-semibold text-xs">Login with NEC Alumni SSO (Vaave)</span>
             </>
           )}
         </button>
