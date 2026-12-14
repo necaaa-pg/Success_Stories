@@ -1,4 +1,4 @@
- import express from 'express';
+import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
@@ -20,8 +20,8 @@ if (fs.existsSync(localEnvPath)) {
 }
 
 import authRoutes, { ssoCallbackHandler } from './routes/authRoutes.js';
-import successStoriesRoutes from './routes/sso/successStories.routes.js';
-import { handleWebinarSSO, redirectToDashboard } from './controller/sso/successStories.controller.js';
+import successStoriesRoutes from '../sso/routes/successStories.routes.js';
+import { handleSuccessStoriesSSO as handleWebinarSSO, redirectToDashboard } from '../sso/controller/successStories.controller.js';
 import userRoutes from './routes/userRoutes.js';
 import publicStoryRoutes from './routes/publicStoryRoutes.js';
 import userStoryRoutes from './routes/userStoryRoutes.js';
@@ -30,6 +30,7 @@ import adminUserRoutes from './routes/adminUserRoutes.js';
 import categoryRoutes from './routes/categoryRoutes.js';
 import analyticsRoutes from './routes/analyticsRoutes.js';
 import memberRoutes from './routes/memberRoutes.js';
+import memberLookupRoutes from './routes/memberLookupRoutes.js';
 import realtimeRoutes from './routes/realtimeRoutes.js';
 import { authenticateUser } from './middleware/auth.js';
 import { seedDatabase } from './seed.js';
@@ -48,6 +49,27 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+// =========================================================
+// SSO ROUTES (mounted first so /api/dashboard/sso is never shadowed)
+// =========================================================
+app.use('/api/dashboard', successStoriesRoutes);
+app.use('/api/stories', successStoriesRoutes);
+app.use('/dashboard', successStoriesRoutes);
+app.use('/alumnimain/api/dashboard', successStoriesRoutes);
+app.all('/api/dashboard', redirectToDashboard);
+app.all('/alumnimain/api/dashboard', redirectToDashboard);
+app.all('/alumnimain/api/auth/sso/callback', ssoCallbackHandler);
+app.all('/alumnimain/api/nec/sso/newsite', handleWebinarSSO);
+app.all('/alumnimain/api/nec/sso', handleWebinarSSO);
+app.all('/api/nec/sso/newsite', handleWebinarSSO);
+app.all('/api/nec/sso', handleWebinarSSO);
+app.all('/nec/sso/newsite', handleWebinarSSO);
+app.all('/nec/sso', handleWebinarSSO);
+app.all('/sso', handleWebinarSSO);
+app.all('/api/sso', handleWebinarSSO);
+app.all('/sso/callback', handleWebinarSSO);
+app.all('/api/auth/sso/callback', ssoCallbackHandler);
 
 // Ensure upload directory exists
 const uploadsDir = path.join(__dirname, '../uploads');
@@ -97,36 +119,6 @@ app.post('/api/upload', authenticateUser, upload.single('image'), (req, res) => 
 
 // API Routes Setup
 app.use('/api/auth', authRoutes);
-
-// Vaave SSO Routes (directs user to Dashboard)
-app.use('/api/stories', successStoriesRoutes);
-app.use('/api/dashboard', successStoriesRoutes);
-app.use('/dashboard', successStoriesRoutes);
-app.all('/api/dashboard', redirectToDashboard);
-app.all('/api/dashboard/sso', handleWebinarSSO);
-app.all('/api/dashboard/sso/callback', handleWebinarSSO);
-app.all('/api/dashboard/sso/newsite', handleWebinarSSO);
-app.all('/dashboard/sso', handleWebinarSSO);
-
-// NEC Alumni Custom Path SSO Endpoints (/alumnimain/api/dashboard/sso & /alumnimain/api/nec/sso/newsite)
-app.all('/alumnimain/api/dashboard', redirectToDashboard);
-app.all('/alumnimain/api/dashboard/sso', handleWebinarSSO);
-app.all('/alumnimain/api/dashboard/sso/callback', handleWebinarSSO);
-app.all('/alumnimain/api/dashboard/sso/newsite', handleWebinarSSO);
-app.all('/alumnimain/api/auth/sso/callback', ssoCallbackHandler);
-app.all('/alumnimain/api/nec/sso/newsite', handleWebinarSSO);
-app.all('/alumnimain/api/nec/sso', handleWebinarSSO);
-app.all('/api/nec/sso/newsite', handleWebinarSSO);
-app.all('/api/nec/sso', handleWebinarSSO);
-app.all('/nec/sso/newsite', handleWebinarSSO);
-app.all('/nec/sso', handleWebinarSSO);
-
-// SSO Callbacks (handles other callback path variations for Alumni Success Stories)
-app.all('/sso', handleWebinarSSO);
-app.all('/api/sso', handleWebinarSSO);
-app.all('/sso/callback', handleWebinarSSO);
-app.all('/api/auth/sso/callback', ssoCallbackHandler);
-
 app.use('/api/users', userRoutes);
 app.use('/api/stories', userStoryRoutes);
 app.use('/api/stories', publicStoryRoutes);
@@ -137,6 +129,7 @@ app.use('/api/admin', analyticsRoutes);
 app.use('/api/members', memberRoutes);
 app.use('/api/alumni', memberRoutes);
 app.use('/api/realtime', realtimeRoutes);
+app.use('/api', memberLookupRoutes);
 
 // Root API Status Endpoint
 app.get('/', (req, res) => {
