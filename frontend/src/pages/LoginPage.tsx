@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Mail, Lock, AlertCircle, ArrowRight, ShieldCheck, X, Key, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { fetchJsonSafely } from '../utils/api';
@@ -13,6 +13,7 @@ declare global {
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { login } = useAuth();
 
@@ -39,6 +40,9 @@ export const LoginPage: React.FC = () => {
     const userParam = searchParams.get('user');
     const redirectParam = searchParams.get('redirect');
     const emailParam = searchParams.get('email');
+    const safeRedirect = redirectParam && redirectParam.startsWith('/') && redirectParam !== '/login'
+      ? redirectParam
+      : '/dashboard';
 
     if (errorParam) {
       setError(decodeURIComponent(errorParam));
@@ -73,8 +77,8 @@ export const LoginPage: React.FC = () => {
         .then((res) => {
           if (res.ok && res.data?.token && res.data?.user) {
             login(res.data.token, res.data.user);
-            // Explicitly navigate directly to the dashboard
-            navigate('/dashboard', { replace: true });
+            // Explicitly navigate directly to the dashboard (or requested redirect path)
+            navigate(safeRedirect, { replace: true });
           } else {
             setError(res.data?.error || 'Unable to establish authenticated session for alumni account.');
           }
@@ -89,22 +93,23 @@ export const LoginPage: React.FC = () => {
       try {
         const userObj = JSON.parse(decodeURIComponent(userParam));
         login(tokenParam, userObj);
-        if (redirectParam && redirectParam !== '/login') {
-          navigate(redirectParam);
-        } else {
-          navigate('/dashboard');
-        }
+        navigate(safeRedirect, { replace: true });
       } catch (err) {
         setError('Failed to process sign-in response.');
       }
     } else if (tokenParam && !userParam) {
       // If returning directly from Vaave SSO with raw token, forward to backend SSO callback to decrypt and authenticate
       const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-      const rawBase = import.meta.env.VITE_API_URL || (isLocalhost ? 'http://localhost:5000' : 'https://alumni-success-stories-backend.onrender.com');
+      const rawBase = isLocalhost
+        ? 'http://localhost:5000'
+        : (import.meta.env.VITE_API_URL || 'https://alumni-success-stories-backend.onrender.com');
       const backendBase = rawBase.replace(/\/+$/, '');
       window.location.href = `${backendBase}/api/dashboard/sso?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(redirectParam)}` : ''}`;
+    } else if (location.pathname !== '/login') {
+      // Direct visits to SSO paths without token/error params redirect cleanly to the dashboard
+      navigate(safeRedirect, { replace: true });
     }
-  }, [searchParams, login, navigate]);
+  }, [searchParams, location.pathname, login, navigate]);
 
   const isAuthenticatingSso = Boolean(searchParams.get('token') || searchParams.get('sso_token') || searchParams.get('email')) && !error;
 

@@ -21,7 +21,7 @@ if (fs.existsSync(localEnvPath)) {
 
 import authRoutes, { ssoCallbackHandler } from './routes/authRoutes.js';
 import successStoriesRoutes from './routes/sso/successStories.routes.js';
-import { handleWebinarSSO } from './controller/sso/successStories.controller.js';
+import { handleWebinarSSO, redirectToDashboard } from './controller/sso/successStories.controller.js';
 import userRoutes from './routes/userRoutes.js';
 import publicStoryRoutes from './routes/publicStoryRoutes.js';
 import userStoryRoutes from './routes/userStoryRoutes.js';
@@ -102,16 +102,22 @@ app.use('/api/auth', authRoutes);
 app.use('/api/stories', successStoriesRoutes);
 app.use('/api/dashboard', successStoriesRoutes);
 app.use('/dashboard', successStoriesRoutes);
+app.all('/api/dashboard', redirectToDashboard);
 app.all('/api/dashboard/sso', handleWebinarSSO);
 app.all('/api/dashboard/sso/callback', handleWebinarSSO);
+app.all('/api/dashboard/sso/newsite', handleWebinarSSO);
 app.all('/dashboard/sso', handleWebinarSSO);
 
 // NEC Alumni Custom Path SSO Endpoints (/alumnimain/api/dashboard/sso & /alumnimain/api/nec/sso/newsite)
+app.all('/alumnimain/api/dashboard', redirectToDashboard);
 app.all('/alumnimain/api/dashboard/sso', handleWebinarSSO);
 app.all('/alumnimain/api/dashboard/sso/callback', handleWebinarSSO);
+app.all('/alumnimain/api/dashboard/sso/newsite', handleWebinarSSO);
 app.all('/alumnimain/api/auth/sso/callback', ssoCallbackHandler);
 app.all('/alumnimain/api/nec/sso/newsite', handleWebinarSSO);
 app.all('/alumnimain/api/nec/sso', handleWebinarSSO);
+app.all('/api/nec/sso/newsite', handleWebinarSSO);
+app.all('/api/nec/sso', handleWebinarSSO);
 app.all('/nec/sso/newsite', handleWebinarSSO);
 app.all('/nec/sso', handleWebinarSSO);
 
@@ -163,6 +169,8 @@ if (fs.existsSync(distDir)) {
     }
     res.sendFile(path.join(distDir, 'index.html'));
   });
+} else {
+  app.all('/dashboard', redirectToDashboard);
 }
 
 // Global Error Handler
