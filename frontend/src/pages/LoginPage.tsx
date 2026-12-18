@@ -104,7 +104,7 @@ export const LoginPage: React.FC = () => {
         ? 'http://localhost:5000'
         : (import.meta.env.VITE_API_URL || 'https://alumni-success-stories-backend.onrender.com');
       const backendBase = rawBase.replace(/\/+$/, '');
-      window.location.href = `${backendBase}/api/dashboard/sso?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(redirectParam)}` : ''}`;
+      window.location.href = `${backendBase}/api/auth/sso/callback?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(redirectParam)}` : ''}`;
     } else if (location.pathname !== '/login') {
       // Direct visits to SSO paths without token/error params redirect cleanly to the dashboard
       navigate(safeRedirect, { replace: true });

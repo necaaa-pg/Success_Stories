@@ -907,7 +907,9 @@ export async function ssoCallbackHandler(req, res) {
   
   const host = req.get('host') || '';
   const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
-  let frontendUrl = process.env.FRONTEND_URL || 'https://alumni-success-stories-frontend.onrender.com';
+  let frontendUrl = isLocal
+    ? 'http://localhost:5173'
+    : (process.env.FRONTEND_URL || 'https://alumni-success-stories-frontend.onrender.com');
   if (!isLocal && frontendUrl.includes('localhost')) {
     frontendUrl = 'https://alumni-success-stories-frontend.onrender.com';
   }

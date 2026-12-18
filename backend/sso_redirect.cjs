@@ -3,7 +3,7 @@ const { buildSSORedirectURL } = require('vaave-sso-sdk');
 const redirectUrl =
   process.argv[2] ||
   process.env.SSO_REDIRECT_URL ||
-  'https://alumni-success-stories-backend.onrender.com/api/dashboard/sso';
+  'https://alumni-success-stories-backend.onrender.com/api/auth/sso/callback';
 
 const params = {
   client_id: process.env.SSO_CLIENT_ID || 'pmGbbv39yFwZfOB6',
