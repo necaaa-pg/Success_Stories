@@ -11,13 +11,17 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 const token = process.argv[2] || "";
-const client_secret = process.argv[3] || process.env.SSO_CLIENT_SECRET || process.env.SEED || "1xGzQKCekHbGLjAWqsB7vFzMJNpi+LjHscIMfeCpl5g="; 
+const client_secret = (process.argv[3] || process.env.SSO_CLIENT_SECRET || process.env.SEED || '').trim();
 
-if (!token) {
+if (!token || !client_secret) {
   console.log('\n======================================================');
   console.log('   VAAVE SSO TOKEN DECRYPTOR');
   console.log('======================================================');
-  console.log('❌ No token provided!\n');
+  if (!token) {
+    console.log('❌ No token provided!\n');
+  } else {
+    console.log('❌ No client secret configured! Set SEED / SSO_CLIENT_SECRET in .env or pass it as the 2nd argument.\n');
+  }
   console.log('Usage: node src/scripts/decryptSsoToken.js <sso_token> [client_secret]');
   console.log('\nA valid SSO token is a 5-part JWE string (eyJ...) generated');
   console.log('when an alumni authenticates through the SSO login link.');
@@ -28,14 +32,14 @@ if (!token) {
   console.log('  3. Copy the ?token=eyJ... parameter from the callback URL');
   console.log('  4. Run: node src/scripts/decryptSsoToken.js "eyJ..."');
   console.log('======================================================\n');
-  process.exit(0);
+  process.exit(token ? 1 : 0);
 } 
 
 console.log('\n======================================================');
 console.log('   VAAVE SSO TOKEN DECRYPTOR');
 console.log('======================================================');
-console.log(`Input Token   : ${token}`);
-console.log(`Client Secret : ${client_secret}\n`);
+console.log(`Input Token   : ${token.slice(0, 24)}... (len=${token.length})`);
+console.log(`Client Secret : Configured (len=${client_secret.length})\n`);
 
 (async () => {
   let result = await decryptSSOToken(token, client_secret);

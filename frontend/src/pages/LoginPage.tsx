@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Mail, Lock, AlertCircle, ArrowRight, ShieldCheck, X, Key, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { fetchJsonSafely } from '../utils/api';
+import { fetchJsonSafely, getApiBaseUrl, getApiUrl, isLocalhostEnv } from '../utils/api';
 import { Logo } from '../components/common/Logo';
 
 declare global {
@@ -40,55 +40,12 @@ export const LoginPage: React.FC = () => {
     const userParam = searchParams.get('user');
     const redirectParam = searchParams.get('redirect');
     const emailParam = searchParams.get('email');
-    const safeRedirect = redirectParam && redirectParam.startsWith('/') && redirectParam !== '/login'
+    const safeRedirect = redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//') && redirectParam !== '/login'
       ? redirectParam
       : '/dashboard';
 
     if (errorParam) {
       setError(decodeURIComponent(errorParam));
-    } else if (emailParam) {
-      // 1. Read and decode the Base64 email parameter
-      let decodedEmail = '';
-      try {
-        decodedEmail = atob(emailParam);
-      } catch {
-        try {
-          decodedEmail = atob(decodeURIComponent(emailParam));
-        } catch {
-          decodedEmail = decodeURIComponent(emailParam);
-        }
-      }
-
-      // 2. Validate the email format
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      const cleanEmail = decodedEmail.trim();
-
-      if (!cleanEmail || !emailRegex.test(cleanEmail)) {
-        setError('Invalid alumni email address received from SSO.');
-        return;
-      }
-
-      // 3. Integrate with existing authentication flow & establish valid session
-      setSubmitting(true);
-      fetchJsonSafely('/api/auth/email-gate-access', {
-        method: 'POST',
-        body: JSON.stringify({ email: cleanEmail, source: 'vaave_sso' })
-      })
-        .then((res) => {
-          if (res.ok && res.data?.token && res.data?.user) {
-            login(res.data.token, res.data.user);
-            // Explicitly navigate directly to the dashboard (or requested redirect path)
-            navigate(safeRedirect, { replace: true });
-          } else {
-            setError(res.data?.error || 'Unable to establish authenticated session for alumni account.');
-          }
-        })
-        .catch(() => {
-          setError('Failed to connect to backend server to establish SSO session.');
-        })
-        .finally(() => {
-          setSubmitting(false);
-        });
     } else if (tokenParam && userParam) {
       try {
         const userObj = JSON.parse(decodeURIComponent(userParam));
@@ -98,20 +55,43 @@ export const LoginPage: React.FC = () => {
         setError('Failed to process sign-in response.');
       }
     } else if (tokenParam && !userParam) {
-      // If returning directly from Vaave SSO with raw token, forward to backend SSO callback to decrypt and authenticate
-      const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-      const rawBase = isLocalhost
-        ? 'http://localhost:5000'
-        : (import.meta.env.VITE_API_URL || 'https://alumni-success-stories-backend.onrender.com');
-      const backendBase = rawBase.replace(/\/+$/, '');
-      window.location.href = `${backendBase}/api/auth/sso/callback?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(redirectParam)}` : ''}`;
+      // Distinguish our backend-issued JWT (3 dot-separated parts) from a Vaave Compact JWE token (5 dot-separated parts)
+      const partCount = tokenParam.split('.').length;
+      if (partCount === 3) {
+        setSubmitting(true);
+        fetchJsonSafely('/api/auth/me', {
+          headers: { Authorization: `Bearer ${tokenParam}` }
+        })
+          .then((res) => {
+            if (res.ok && res.data?.user) {
+              login(tokenParam, res.data.user);
+              navigate(safeRedirect, { replace: true });
+            } else {
+              setError(res.data?.error || 'SSO session token is invalid or expired. Please sign in again.');
+            }
+          })
+          .catch(() => {
+            setError('Failed to verify SSO session with backend server.');
+          })
+          .finally(() => {
+            setSubmitting(false);
+          });
+      } else {
+        // Raw Vaave JWE token arriving at frontend route: forward to backend SSO callback for decryption & JWT issuance
+        const backendBase = getApiBaseUrl() || (isLocalhostEnv() ? 'http://localhost:5000' : '');
+        window.location.href = `${backendBase}/api/auth/sso/callback?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(safeRedirect)}` : ''}`;
+      }
+    } else if (emailParam) {
+      // Do not mint authenticated sessions from an unverified Base64 email query parameter
+      window.history.replaceState({}, '', window.location.pathname);
+      setError('Unverified email SSO link rejected. Please sign in through the NEC Alumni Portal SSO or your email and password.');
     } else if (location.pathname !== '/login') {
       // Direct visits to SSO paths without token/error params redirect cleanly to the dashboard
       navigate(safeRedirect, { replace: true });
     }
   }, [searchParams, location.pathname, login, navigate]);
 
-  const isAuthenticatingSso = Boolean(searchParams.get('token') || searchParams.get('sso_token') || searchParams.get('email')) && !error;
+  const isAuthenticatingSso = Boolean(searchParams.get('token') || searchParams.get('sso_token')) && !error;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -187,7 +167,7 @@ export const LoginPage: React.FC = () => {
   const triggerOAuthPopup = (clientId: string) => {
     if (!window.google?.accounts?.oauth2) {
       // Direct full-page OAuth redirect fallback
-      window.location.href = '/api/auth/google?redirect=true';
+      window.location.href = getApiUrl('/api/auth/google?redirect=true');
       return;
     }
 
@@ -202,7 +182,7 @@ export const LoginPage: React.FC = () => {
             } else {
               setError('Unable to sign in with Google OAuth popup. Trying standard Google sign-in...');
               setTimeout(() => {
-                window.location.href = '/api/auth/google?redirect=true';
+                window.location.href = getApiUrl('/api/auth/google?redirect=true');
               }, 800);
             }
             setGoogleSubmitting(false);
@@ -231,7 +211,7 @@ export const LoginPage: React.FC = () => {
       client.requestAccessToken();
     } catch (popupErr) {
       console.warn('Google popup client initialization error, falling back to redirect flow:', popupErr);
-      window.location.href = '/api/auth/google?redirect=true';
+      window.location.href = getApiUrl('/api/auth/google?redirect=true');
     }
   };
 
@@ -570,7 +550,7 @@ export const LoginPage: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setGoogleSubmitting(true);
-                    window.location.href = '/api/auth/google?redirect=true';
+                    window.location.href = getApiUrl('/api/auth/google?redirect=true');
                   }}
                   className="w-full py-2.5 bg-primary hover:bg-primary-hover text-white font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
                 >

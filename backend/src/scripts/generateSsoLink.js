@@ -62,7 +62,8 @@ console.log('   NEC ALUMNI SUCCESS STORIES - VAAVE SSO LINK');
 console.log('======================================================');
 console.log(`SSO Server Domain : ${serverDomain}`);
 console.log(`Client ID         : ${clientId}`);
-console.log(`Client Secret     : ${process.env.SSO_CLIENT_SECRET || process.env.SEED || '1xGzQKCekHbGLjAWqsB7vFzMJNpi+LjHscIMfeCpl5g='}\n`);
+const secretConfigured = Boolean((process.env.SSO_CLIENT_SECRET || process.env.SEED || '').trim());
+console.log(`Client Secret     : ${secretConfigured ? 'Configured via environment' : 'MISSING (set SEED or SSO_CLIENT_SECRET in .env)'}\n`);
 
 // Primary SSO URL for the Alumni project
 const primaryResult = buildSSORedirectURL({

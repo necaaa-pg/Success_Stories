@@ -278,14 +278,58 @@ Her impact extends beyond sport: she launched the RunHer Foundation, providing a
   }
 ];
 
-// Resolve backend API URL: prioritize VITE_API_URL, auto-detect Render production host, fallback to local dev
-const envApiUrl = ((import.meta as any).env?.VITE_API_URL || '').trim();
-const detectedProductionUrl = typeof window !== 'undefined' && window.location.hostname.includes('onrender.com')
-  ? 'https://alumni-success-stories-backend.onrender.com'
-  : '';
-const customApiUrl = (envApiUrl || detectedProductionUrl).replace(/\/+$/, '');
+// Resolve backend API URL cleanly for both local development and production deployment
+const envApiUrl = ((import.meta as any).env?.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const useRemoteApiInDev = String((import.meta as any).env?.VITE_USE_REMOTE_API || '').toLowerCase() === 'true';
 
-export const API_HOSTS = [customApiUrl, '', 'http://localhost:5000', 'http://127.0.0.1:5000'].filter((h, i, arr) => h !== undefined && arr.indexOf(h) === i);
+export const isLocalhostEnv = (): boolean =>
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+const isLocalUrl = (url: string): boolean =>
+  /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
+
+const detectedProductionUrl =
+  typeof window !== 'undefined' && window.location.hostname.includes('onrender.com')
+    ? 'https://alumni-success-stories-backend.onrender.com'
+    : '';
+
+const resolvedRemoteUrl = envApiUrl || detectedProductionUrl;
+
+// On localhost, always prefer local Vite proxy ('') + local backend (5000) unless VITE_USE_REMOTE_API=true
+// or VITE_API_URL itself points to a local server. This prevents root .env production URLs from hijacking local dev.
+export const API_HOSTS: string[] = isLocalhostEnv() && !useRemoteApiInDev
+  ? [
+      '',
+      ...(envApiUrl && isLocalUrl(envApiUrl) ? [envApiUrl] : []),
+      'http://localhost:5000',
+      'http://127.0.0.1:5000'
+    ].filter((h, i, arr) => arr.indexOf(h) === i)
+  : [resolvedRemoteUrl, '', 'http://localhost:5000', 'http://127.0.0.1:5000'].filter(
+      (h, i, arr) => h !== undefined && arr.indexOf(h) === i
+    );
+
+/**
+ * Primary backend base URL for full-page redirects (OAuth/SSO) and EventSource (SSE).
+ * Returns '' in local dev so Vite's /api proxy handles requests same-origin.
+ */
+export const getApiBaseUrl = (): string => {
+  if (isLocalhostEnv() && !useRemoteApiInDev) {
+    return envApiUrl && isLocalUrl(envApiUrl) ? envApiUrl : '';
+  }
+  return resolvedRemoteUrl;
+};
+
+/**
+ * Build a full backend API URL for a given path (e.g. '/api/auth/me').
+ */
+export const getApiUrl = (path: string): string => {
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return path;
+  }
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${getApiBaseUrl()}${normalizedPath}`;
+};
 
 export async function fetchJsonSafely(path: string, options: RequestInit = {}): Promise<{ ok: boolean; data: any; status: number }> {
   const rawToken = localStorage.getItem('successstory_token') || localStorage.getItem('storymap_token');

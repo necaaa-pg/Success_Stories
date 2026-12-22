@@ -5,7 +5,7 @@ import { AdminSidebar } from '../../components/admin/AdminSidebar';
 import { LoadingAnalyzer } from '../../components/story/LoadingAnalyzer';
 import type { Story, Category } from '../../types';
 
-import { getMockCategories } from '../../utils/api';
+import { fetchJsonSafely, getMockCategories } from '../../utils/api';
 
 export const AdminCreateStoryPage: React.FC = () => {
   const navigate = useNavigate();
@@ -28,10 +28,9 @@ export const AdminCreateStoryPage: React.FC = () => {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/categories')
-      .then(res => res.json())
-      .then(data => {
-        if (Array.isArray(data.categories) && data.categories.length > 0) {
+    fetchJsonSafely('/api/categories')
+      .then(({ ok, data }) => {
+        if (ok && Array.isArray(data?.categories) && data.categories.length > 0) {
           setCategories(data.categories);
         }
       })
@@ -52,28 +51,21 @@ export const AdminCreateStoryPage: React.FC = () => {
     setError(null);
     setSuccessMsg(null);
 
-    const token = localStorage.getItem('successstory_token') || localStorage.getItem('storymap_token');
-
     try {
       const endpoint = createdStory ? `/api/admin/stories/${createdStory.id}` : '/api/admin/stories';
       const method = createdStory ? 'PUT' : 'POST';
 
-      const res = await fetch(endpoint, {
+      const { ok, data } = await fetchJsonSafely(endpoint, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
         body: JSON.stringify(formData)
       });
 
-      const data = await res.json();
-      if (res.ok) {
+      if (ok && data?.story) {
         setCreatedStory(data.story);
         setSuccessMsg('Draft story saved successfully.');
         setTimeout(() => setSuccessMsg(null), 3000);
       } else {
-        setError(data.error || 'Failed to save draft.');
+        setError(data?.error || 'Failed to save draft.');
       }
     } catch (err) {
       setError('Network error saving draft.');
@@ -88,23 +80,16 @@ export const AdminCreateStoryPage: React.FC = () => {
       return;
     }
 
-    const token = localStorage.getItem('successstory_token') || localStorage.getItem('storymap_token');
-
     // First save draft if not saved
     let storyId = createdStory?.id;
     if (!storyId) {
-      const res = await fetch('/api/admin/stories', {
+      const { ok, data } = await fetchJsonSafely('/api/admin/stories', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
         body: JSON.stringify(formData)
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Failed to save story for processing.');
+      if (!ok || !data?.story) {
+        setError(data?.error || 'Failed to save story for processing.');
         return;
       }
       storyId = data.story.id;
@@ -116,20 +101,18 @@ export const AdminCreateStoryPage: React.FC = () => {
     setIsAnalyzing(true);
 
     try {
-      const res = await fetch(`/api/admin/stories/${storyId}/analyze`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+      const { ok, data } = await fetchJsonSafely(`/api/admin/stories/${storyId}/analyze`, {
+        method: 'POST'
       });
 
-      const data = await res.json();
-      if (res.ok) {
+      if (ok && data?.story) {
         setCreatedStory(data.story);
         setSuccessMsg('Story verified and processed successfully.');
         setTimeout(() => {
           navigate('/admin/stories');
         }, 1200);
       } else {
-        setError(data.error || 'Story verification failed.');
+        setError(data?.error || 'Story verification failed.');
       }
     } catch (err) {
       setError('Network error during story processing.');

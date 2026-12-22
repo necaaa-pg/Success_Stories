@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { User } from '../types';
+import { API_HOSTS } from '../utils/api';
 
 interface AuthContextType {
   user: User | null;
@@ -41,7 +42,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let success = false;
     let authErrorStatus = false;
 
-    for (const host of ['', 'http://localhost:5000', 'http://127.0.0.1:5000']) {
+    for (const host of API_HOSTS) {
       try {
         const res = await fetch(`${host}/api/auth/me`, {
           headers: { Authorization: `Bearer ${authToken}` }
@@ -132,7 +133,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('storymap_user');
     setToken(null);
     setUser(null);
-    for (const host of ['', 'http://localhost:5000', 'http://127.0.0.1:5000']) {
+    for (const host of API_HOSTS) {
       fetch(`${host}/api/auth/logout`, { method: 'POST' }).catch(() => {});
     }
   }, []);

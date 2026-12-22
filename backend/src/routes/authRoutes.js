@@ -4,69 +4,16 @@ import jwt from 'jsonwebtoken';
 import { usersDb, membersDb } from '../db.js';
 import { mysqlDb } from '../mysql.js';
 import { authenticateUser, JWT_SECRET } from '../middleware/auth.js';
-import { buildSSORedirectURL, decryptSSOToken } from 'vaave-sso-sdk';
+import { decryptSSOToken } from 'vaave-sso-sdk';
+import { formatSafeUser } from '../utils/userFormatter.js';
+import {
+  buildSsoUrlForRequest,
+  getSsoConfig,
+  getSsoSeed,
+  handleSuccessStoriesSSO
+} from '../../sso/controller/successStories.controller.js';
 
 const router = express.Router();
-
-// Helper to format user object safely for frontend
-async function formatSafeUser(u) {
-  if (!u) return null;
-  let alumniProfile = null;
-  if (u.email) {
-    try {
-      if (mysqlDb.isAvailable()) {
-        alumniProfile = await mysqlDb.getMemberByEmail(u.email);
-      }
-    } catch (err) {
-      console.warn('Alumni profile lookup warning:', err.message);
-    }
-
-    if (!alumniProfile) {
-      try {
-        const allMembers = membersDb.read();
-        const targetEmail = u.email.toLowerCase().trim();
-        alumniProfile = allMembers.find(m => {
-          const email1 = m.basic?.email || m.basic?.email_id;
-          const email2 = m.searchHelper?.email;
-          return (email1 && email1.toLowerCase().trim() === targetEmail) ||
-                 (email2 && email2.toLowerCase().trim() === targetEmail);
-        }) || null;
-      } catch (err) {
-        console.warn('JSON members lookup warning:', err.message);
-      }
-    }
-  }
-
-  const fullName = alumniProfile?.basic?.name || u.full_name || u.fullName || u.email.split('@')[0];
-  const mobile = u.phone_number || u.mobile || alumniProfile?.contactDetails?.mobile || '';
-  const profileImage = alumniProfile?.pictures?.profile || alumniProfile?.pictures?.thumb || u.profile_image || u.profileImage || '';
-  
-  const rawDate = u.created_at || u.createdAt || alumniProfile?.membershipDetails?.[0]?.registeredOn;
-  let createdAt = new Date().toISOString();
-  if (rawDate) {
-    const parsed = new Date(rawDate);
-    if (!isNaN(parsed.getTime())) {
-      createdAt = parsed.toISOString();
-    }
-  }
-
-  return {
-    id: u.id,
-    fullName,
-    name: fullName,
-    email: u.email,
-    role: u.role || 'USER',
-    mobile,
-    profileImage,
-    googleId: u.google_id || u.googleId || null,
-    authProvider: u.auth_provider || u.authProvider || 'local',
-    isEmailVerified: Boolean(u.is_email_verified ?? u.emailVerified ?? true),
-    isActive: Boolean(u.is_active ?? u.isActive ?? true),
-    status: u.status || 'APPROVED',
-    createdAt,
-    alumniProfile: alumniProfile || null
-  };
-}
 
 /**
  * Helper to dynamically resolve OAuth URLs based on request host, state payload, or environment variables.
@@ -825,73 +772,57 @@ router.post('/email-gate-access', async (req, res) => {
 // VAAVE SSO AUTHENTICATION (NEC Alumni Portal)
 // ---------------------------------------------------------
 
+// GET /api/auth/sso/status - Non-secret SSO configuration health check
+router.get('/sso/status', (req, res) => {
+  const config = getSsoConfig(req);
+  return res.json({
+    success: true,
+    configured: config.seedConfigured,
+    serverDomain: config.serverDomain,
+    clientId: config.clientId,
+    redirectUrl: config.redirectUrl,
+    frontendUrl: config.frontendUrl
+  });
+});
+
 // GET /api/auth/sso/url - Generates the active Vaave SSO redirect URL
 router.get('/sso/url', (req, res) => {
-  const serverDomain = process.env.SSO_SERVER_DOMAIN || 'alumni.nec.edu.in';
-  const clientId = process.env.SSO_CLIENT_ID || 'pmGbbv39yFwZfOB6';
-  
-  const host = req.get('host') || '';
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
-
-  // Default redirect URL: backend callback endpoint
-  let defaultCallback = isLocal 
-    ? `http://${host}/api/auth/sso/callback` 
-    : (process.env.SSO_REDIRECT_URL || 'https://alumni-success-stories-backend.onrender.com/api/auth/sso/callback');
-    
-  const redirectUrl = req.query.redirect_url || defaultCallback;
-
-  const result = buildSSORedirectURL({
-    server_domain: serverDomain,
-    client_id: clientId,
-    redirect_url: redirectUrl
-  });
-
+  const result = buildSsoUrlForRequest(req);
   return res.json({
     success: result.success,
     url: result.url,
-    serverDomain,
-    clientId,
-    redirectUrl
+    serverDomain: result.serverDomain,
+    clientId: result.clientId,
+    redirectUrl: result.redirectUrl
   });
 });
 
 // GET /api/auth/sso/login - Direct browser redirection to Vaave SSO portal
 router.get('/sso/login', (req, res) => {
-  const serverDomain = process.env.SSO_SERVER_DOMAIN || 'alumni.nec.edu.in';
-  const clientId = process.env.SSO_CLIENT_ID || 'pmGbbv39yFwZfOB6';
-  const host = req.get('host') || '';
-  const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
-  const redirectUrl = req.query.redirect_url || (isLocal 
-    ? `http://${host}/api/auth/sso/callback` 
-    : (process.env.SSO_REDIRECT_URL || 'https://alumni-success-stories-backend.onrender.com/api/auth/sso/callback'));
-
-  const result = buildSSORedirectURL({
-    server_domain: serverDomain,
-    client_id: clientId,
-    redirect_url: redirectUrl
-  });
-
+  const result = buildSsoUrlForRequest(req);
   if (result.success && result.url) {
     return res.redirect(result.url);
   }
   return res.status(500).json({ success: false, error: result.message || 'Failed to build SSO redirect URL' });
 });
 
-// POST /api/auth/sso/decrypt - Direct API to decrypt a Vaave SSO token
+// POST /api/auth/sso/decrypt - Direct API to decrypt a Vaave SSO token (uses env SEED / SSO_CLIENT_SECRET)
 router.post('/sso/decrypt', async (req, res) => {
   const token = req.body?.token || req.query?.token;
-  const clientSecret = req.body?.client_secret || process.env.SSO_CLIENT_SECRET || process.env.SEED || '1xGzQKCekHbGLjAWqsB7vFzMJNpi+LjHscIMfeCpl5g=';
+  const clientSecret = (req.body?.client_secret || getSsoSeed() || '').trim();
 
   if (!token) {
     return res.status(400).json({ success: false, error: 'Token is required' });
   }
+  if (!clientSecret) {
+    return res.status(503).json({ success: false, error: 'SSO secret is not configured on the server.' });
+  }
 
   try {
-    let result = await decryptSSOToken(token, clientSecret);
-    if (!result?.success && typeof token === 'string' && token.includes('%')) {
-      result = await decryptSSOToken(decodeURIComponent(token), clientSecret);
+    const rawToken = String(token).trim();
+    let result = await decryptSSOToken(rawToken, clientSecret);
+    if (!result?.success && rawToken.includes('%')) {
+      result = await decryptSSOToken(decodeURIComponent(rawToken), clientSecret);
     }
     return res.json(result);
   } catch (err) {
@@ -899,160 +830,8 @@ router.post('/sso/decrypt', async (req, res) => {
   }
 });
 
-// GET /api/auth/sso/callback & /api/stories/sso - Receives encrypted token from Vaave SSO, decrypts and logs in
-export async function ssoCallbackHandler(req, res) {
-  const token = req.query.token || req.query.sso_token || req.body?.token || req.query.email_id || req.query.email;
-  const error = req.query.error;
-  const error_description = req.query.error_description;
-  
-  const host = req.get('host') || '';
-  const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
-  let frontendUrl = isLocal
-    ? 'http://localhost:5173'
-    : (process.env.FRONTEND_URL || 'https://alumni-success-stories-frontend.onrender.com');
-  if (!isLocal && frontendUrl.includes('localhost')) {
-    frontendUrl = 'https://alumni-success-stories-frontend.onrender.com';
-  }
-  frontendUrl = frontendUrl.replace(/\/+$/, '');
-
-  const clientSecret = process.env.SSO_CLIENT_SECRET || process.env.SEED || '1xGzQKCekHbGLjAWqsB7vFzMJNpi+LjHscIMfeCpl5g=';
-
-  if (error || !token) {
-    const errorMsg = error_description || error || 'SSO Login was cancelled or failed.';
-    return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(errorMsg)}`);
-  }
-
-  try {
-    let cleanEmail = null;
-    let alumniName = null;
-    let ssoPayload = null;
-
-    if (clientSecret && token) {
-      try {
-        let decrypted = await decryptSSOToken(token, clientSecret);
-        if (!decrypted?.success && typeof token === 'string' && token.includes('%')) {
-          decrypted = await decryptSSOToken(decodeURIComponent(token), clientSecret);
-        }
-        if (decrypted && decrypted.success && decrypted.details) {
-          ssoPayload = decrypted.details;
-          cleanEmail = ssoPayload.email || ssoPayload.email_id || ssoPayload.sub || ssoPayload.user_email;
-          alumniName = ssoPayload.name || ssoPayload.full_name || ssoPayload.first_name;
-        } else {
-          console.warn('SSO token decrypt returned unsuccessful:', decrypted?.message || decrypted);
-        }
-      } catch (seedErr) {
-        console.warn('SSO token decrypt failed, attempting fallback decode:', seedErr.message);
-      }
-    }
-
-    if (!cleanEmail) {
-      // Fallback: Check if base64 or direct email
-      try {
-        const decoded = Buffer.from(token, 'base64').toString('utf8');
-        if (decoded.includes('@')) cleanEmail = decoded;
-      } catch (e) {}
-    }
-
-    if (!cleanEmail && typeof token === 'string' && token.includes('@')) {
-      cleanEmail = token;
-    }
-
-    if (!cleanEmail) {
-      return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent('Could not decrypt SSO token. Please verify SSO credentials.')}`);
-    }
-
-    cleanEmail = cleanEmail.toLowerCase().trim();
-
-    // Find or create user
-    let user = null;
-    if (mysqlDb.isAvailable()) {
-      try {
-        user = await mysqlDb.findUserByEmail(cleanEmail);
-      } catch (dbErr) {
-        console.warn('MySQL lookup warning:', dbErr.message);
-      }
-    }
-    if (!user) {
-      user = usersDb.findOne(u => u.email && u.email.toLowerCase().trim() === cleanEmail);
-    }
-
-    if (!user) {
-      let member = null;
-      try {
-        const allMembers = membersDb.read();
-        member = allMembers.find(m => {
-          const email1 = m.basic?.email || m.basic?.email_id;
-          const email2 = m.searchHelper?.email;
-          return (email1 && email1.toLowerCase().trim() === cleanEmail) ||
-                 (email2 && email2.toLowerCase().trim() === cleanEmail);
-        });
-      } catch (e) {}
-
-      const defaultRole = cleanEmail.includes('admin') ? 'ADMIN' : 'ALUMNI';
-      const newId = `usr_sso_${Date.now()}`;
-      const name = alumniName || member?.basic?.name || cleanEmail.split('@')[0];
-
-      user = {
-        id: newId,
-        fullName: name,
-        email: cleanEmail,
-        role: defaultRole,
-        designation: member?.workDetails?.[0]?.position || 'Alumni Member',
-        company: member?.workDetails?.[0]?.company || 'NEC Alumni',
-        department: member?.educationDetails?.[0]?.department || 'Engineering',
-        graduationYear: member?.educationDetails?.[0]?.endYear || 2024,
-        authProvider: 'sso_vaave',
-        isActive: true,
-        status: 'APPROVED'
-      };
-
-      if (mysqlDb.isAvailable()) {
-        try {
-          await mysqlDb.createUser({
-            id: user.id,
-            role: user.role,
-            email: user.email,
-            password_hash: '',
-            full_name: user.fullName,
-            phone_number: member?.contactDetails?.mobile || '',
-            auth_provider: 'sso_vaave',
-            is_email_verified: true,
-            is_active: true,
-            status: 'APPROVED'
-          });
-        } catch (dbErr) {
-          console.warn('MySQL user creation error in ssoCallbackHandler:', dbErr.message);
-        }
-      }
-
-      usersDb.insert(user);
-    }
-
-    const safeUser = await formatSafeUser(user);
-    const appToken = jwt.sign({ id: safeUser.id, role: safeUser.role, email: safeUser.email }, JWT_SECRET, { expiresIn: '7d' });
-
-    // Forward any target destination requested in query (defaults to /dashboard for non-admins)
-    const targetRedirect = req.query.redirect ? `&redirect=${encodeURIComponent(String(req.query.redirect))}` : '';
-
-    // If client requested JSON response (don't redirect):
-    if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
-      return res.json({
-        success: true,
-        message: 'Alumni authenticated successfully',
-        token: appToken,
-        user: safeUser,
-        dashboardUrl: `${frontendUrl}/dashboard`,
-        redirectUrl: `${frontendUrl}/login?token=${appToken}&user=${encodeURIComponent(JSON.stringify(safeUser))}${targetRedirect}`
-      });
-    }
-
-    // Redirect to Alumni Success Stories frontend (Dashboard)
-    return res.redirect(`${frontendUrl}/login?token=${appToken}&user=${encodeURIComponent(JSON.stringify(safeUser))}${targetRedirect}`);
-  } catch (err) {
-    console.error('SSO callback error:', err);
-    return res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(err.message)}`);
-  }
-}
+// Delegate all SSO callbacks to the unified hardened controller
+export const ssoCallbackHandler = handleSuccessStoriesSSO;
 
 router.get('/sso/callback', ssoCallbackHandler);
 router.post('/sso/callback', ssoCallbackHandler);

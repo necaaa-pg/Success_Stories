@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { getApiUrl } from '../utils/api';
 
 export interface DatabaseEvent {
   type: string;
@@ -47,7 +48,7 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let pollInterval: any = null;
 
     try {
-      eventSource = new EventSource('/api/realtime/stream');
+      eventSource = new EventSource(getApiUrl('/api/realtime/stream'));
 
       eventSource.onopen = () => {
         setIsConnected(true);
@@ -70,7 +71,7 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           let lastCheckTime = new Date().toISOString();
           pollInterval = setInterval(async () => {
             try {
-              const res = await fetch(`/api/realtime/poll?since=${encodeURIComponent(lastCheckTime)}`);
+              const res = await fetch(getApiUrl(`/api/realtime/poll?since=${encodeURIComponent(lastCheckTime)}`));
               if (res.ok) {
                 const data = await res.json();
                 if (data.events && data.events.length > 0) {

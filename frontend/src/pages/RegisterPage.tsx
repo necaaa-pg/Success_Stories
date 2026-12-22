@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { User, Mail, Phone, Lock, AlertCircle, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { fetchJsonSafely } from '../utils/api';
 import { Logo } from '../components/common/Logo';
 
 export const RegisterPage: React.FC = () => {
@@ -45,47 +46,23 @@ export const RegisterPage: React.FC = () => {
     setSubmitting(true);
 
     try {
-      let res: Response | null = null;
-      let data: any = null;
+      const res = await fetchJsonSafely('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(formData)
+      });
 
-      for (const host of ['', 'http://localhost:5000', 'http://127.0.0.1:5000']) {
-        try {
-          const r = await fetch(`${host}/api/auth/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(formData)
-          });
-
-          if (r.ok || r.status === 400 || r.status === 401 || r.status === 409) {
-            res = r;
-            data = await r.json().catch(() => ({}));
-            break;
-          }
-        } catch (err) {
-          // retry next host
-        }
-      }
-
-      if (res && res.ok && data?.token && data?.user) {
-        login(data.token, data.user);
+      if (res.ok && res.data?.token && res.data?.user) {
+        login(res.data.token, res.data.user);
         navigate('/dashboard');
         return;
       }
 
-      if (res && !res.ok && data?.error) {
-        setError(data.error);
+      if (res.data?.error) {
+        setError(res.data.error);
         return;
       }
 
-      // Offline fallback
-      const newUser = {
-        id: `user_${Date.now()}`,
-        email: formData.email,
-        fullName: formData.fullName,
-        role: 'USER'
-      };
-      login('mock_token_' + Date.now(), newUser as any);
-      navigate('/dashboard');
+      setError('Unable to connect to backend server. Please ensure the backend is running.');
     } catch (err) {
       setError('Network connection error. Please try again.');
     } finally {

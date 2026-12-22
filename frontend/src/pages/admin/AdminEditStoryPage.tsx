@@ -5,7 +5,7 @@ import { AdminSidebar } from '../../components/admin/AdminSidebar';
 import { LoadingAnalyzer } from '../../components/story/LoadingAnalyzer';
 import type { Story, Category } from '../../types';
 
-import { getMockCategories } from '../../utils/api';
+import { fetchJsonSafely, getMockCategories } from '../../utils/api';
 
 export const AdminEditStoryPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -18,10 +18,9 @@ export const AdminEditStoryPage: React.FC = () => {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/categories')
-      .then(res => res.json())
-      .then(data => {
-        if (Array.isArray(data.categories) && data.categories.length > 0) {
+    fetchJsonSafely('/api/categories')
+      .then(({ ok, data }) => {
+        if (ok && Array.isArray(data?.categories) && data.categories.length > 0) {
           setCategories(data.categories);
         }
       })
@@ -29,13 +28,9 @@ export const AdminEditStoryPage: React.FC = () => {
 
     const fetchStory = async () => {
       if (!id) return;
-      const token = localStorage.getItem('successstory_token') || localStorage.getItem('storymap_token');
       try {
-        const res = await fetch(`/api/admin/stories/${id}`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
+        const { ok, data } = await fetchJsonSafely(`/api/admin/stories/${id}`);
+        if (ok && data?.story) {
           setStory(data.story);
         }
       } catch (err) {
@@ -58,25 +53,19 @@ export const AdminEditStoryPage: React.FC = () => {
     if (!targetStory || !id) return;
 
     setSaving(true);
-    const token = localStorage.getItem('successstory_token') || localStorage.getItem('storymap_token');
 
     try {
-      const res = await fetch(`/api/admin/stories/${id}`, {
+      const { ok, data } = await fetchJsonSafely(`/api/admin/stories/${id}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
         body: JSON.stringify(targetStory)
       });
 
-      if (res.ok) {
-        const data = await res.json();
+      if (ok && data?.story) {
         setStory(data.story);
         setMessage('Story changes saved successfully.');
         setTimeout(() => setMessage(null), 3000);
       } else {
-        alert('Failed to save changes.');
+        alert(data?.error || 'Failed to save changes.');
       }
     } catch (err) {
       alert('Error saving story.');
@@ -87,22 +76,18 @@ export const AdminEditStoryPage: React.FC = () => {
 
   const handlePublishToggle = async () => {
     if (!story || !id) return;
-    const token = localStorage.getItem('successstory_token') || localStorage.getItem('storymap_token');
     const endpoint = story.status === 'PUBLISHED' ? `/api/admin/stories/${id}/unpublish` : `/api/admin/stories/${id}/publish`;
 
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+      const { ok, data } = await fetchJsonSafely(endpoint, {
+        method: 'POST'
       });
-      if (res.ok) {
-        const data = await res.json();
+      if (ok && data?.story) {
         setStory(data.story);
         setMessage(`Story ${data.story.status === 'PUBLISHED' ? 'published' : 'unpublished'} successfully.`);
         setTimeout(() => setMessage(null), 3000);
       } else {
-        const data = await res.json();
-        alert(data.error || 'Publish toggle failed.');
+        alert(data?.error || 'Publish toggle failed.');
       }
     } catch (err) {
       alert('Error toggling publishing status.');
