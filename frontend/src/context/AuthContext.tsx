@@ -36,7 +36,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   });
   const [token, setToken] = useState<string | null>(getStoredToken);
-  const [loading, setLoading] = useState<boolean>(() => Boolean(getStoredToken() && !(localStorage.getItem('successstory_user') || localStorage.getItem('storymap_user'))));
+  const [loading, setLoading] = useState<boolean>(() => {
+    try {
+      return Boolean(getStoredToken() && !(localStorage.getItem('successstory_user') || localStorage.getItem('storymap_user')));
+    } catch {
+      return false;
+    }
+  });
 
   const fetchCurrentUser = async (authToken: string) => {
     let success = false;

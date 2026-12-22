@@ -45,7 +45,7 @@ export const authenticateUser = async (req, res, next) => {
     }
 
     if (user.isActive === false) {
-      return res.status(403).json({ success: false, error: 'Your FoodSaver account is currently inactive.' });
+      return res.status(403).json({ success: false, error: 'Your Alumni Success Stories account is currently inactive.' });
     }
 
     if (user.status === 'PENDING' && (user.role === 'MERCHANT' || user.role === 'NGO')) {

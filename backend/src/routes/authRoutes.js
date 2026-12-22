@@ -468,37 +468,11 @@ router.post('/google', async (req, res) => {
       }
     }
 
-    // 3. Support Google Email or googleUser login payload
-    if (!googleUser && req.body.googleUser && req.body.googleUser.email) {
-      const emailStr = String(req.body.googleUser.email).toLowerCase().trim();
-      googleUser = {
-        sub: req.body.googleUser.sub || `g_sub_${Date.now()}`,
-        email: emailStr,
-        name: req.body.googleUser.name || emailStr.split('@')[0],
-        picture: req.body.googleUser.picture || '',
-        email_verified: req.body.googleUser.email_verified ?? true
-      };
-    }
-
-    if (!googleUser && req.body.email) {
-      const emailStr = String(req.body.email).toLowerCase().trim();
-      if (emailStr && emailStr.includes('@')) {
-        const sub = 'g_' + Buffer.from(emailStr).toString('hex').substring(0, 16);
-        googleUser = {
-          sub,
-          email: emailStr,
-          name: req.body.name || emailStr.split('@')[0],
-          picture: req.body.picture || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(emailStr)}`,
-          email_verified: true
-        };
-      }
-    }
-
     // NO MOCK DATA FALLBACK! Real Google verification strictly required.
     if (!googleUser || !googleUser.email) {
       return res.status(400).json({
         success: false,
-        error: 'Unable to verify your Google account. Please try again.'
+        error: 'Unable to verify your Google account. A valid Google ID token or access token is required.'
       });
     }
 
@@ -632,7 +606,7 @@ router.post('/login', async (req, res) => {
       }
 
       if (user.is_active === 0 || user.is_active === false) {
-        return res.status(403).json({ success: false, error: 'Your FoodSaver account is currently inactive.' });
+        return res.status(403).json({ success: false, error: 'Your Alumni Success Stories account is currently inactive.' });
       }
 
       if (user.status === 'PENDING' && (user.role === 'MERCHANT' || user.role === 'NGO')) {
@@ -662,7 +636,7 @@ router.post('/login', async (req, res) => {
       }
 
       if (user.isActive === false) {
-        return res.status(403).json({ success: false, error: 'Your FoodSaver account is currently inactive.' });
+        return res.status(403).json({ success: false, error: 'Your Alumni Success Stories account is currently inactive.' });
       }
 
       if (user.status === 'PENDING' && (user.role === 'MERCHANT' || user.role === 'NGO')) {
@@ -822,7 +796,11 @@ router.post('/sso/decrypt', async (req, res) => {
     const rawToken = String(token).trim();
     let result = await decryptSSOToken(rawToken, clientSecret);
     if (!result?.success && rawToken.includes('%')) {
-      result = await decryptSSOToken(decodeURIComponent(rawToken), clientSecret);
+      try {
+        result = await decryptSSOToken(decodeURIComponent(rawToken), clientSecret);
+      } catch {
+        // Keep original decryption result if token contains malformed percent-encoding
+      }
     }
     return res.json(result);
   } catch (err) {

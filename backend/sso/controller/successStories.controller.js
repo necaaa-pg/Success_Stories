@@ -12,8 +12,24 @@ export function getSsoSeed() {
   return (process.env.SEED || process.env.SSO_CLIENT_SECRET || '').trim();
 }
 
+function getRequestHost(req) {
+  const forwardedHost = req.headers?.['x-forwarded-host'];
+  if (typeof forwardedHost === 'string' && forwardedHost.trim()) {
+    return forwardedHost.split(',')[0].trim();
+  }
+  return req.get?.('host') || '';
+}
+
+function getRequestProtocol(req, isLocal) {
+  const forwardedProto = req.headers?.['x-forwarded-proto'];
+  if (typeof forwardedProto === 'string' && forwardedProto.trim()) {
+    return forwardedProto.split(',')[0].trim();
+  }
+  return req.protocol || (isLocal ? 'http' : 'https');
+}
+
 export function resolveFrontendUrl(req) {
-  const host = req.get('host') || '';
+  const host = getRequestHost(req);
   const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
   if (isLocal) {
     return 'http://localhost:5173';
@@ -26,10 +42,9 @@ export function resolveFrontendUrl(req) {
 }
 
 export function resolveSsoCallbackUrl(req) {
-  const host = req.get('host') || '';
+  const host = getRequestHost(req);
   const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
-  const forwardedProto = req.headers?.['x-forwarded-proto'];
-  const protocol = (typeof forwardedProto === 'string' ? forwardedProto.split(',')[0].trim() : '') || req.protocol || (isLocal ? 'http' : 'https');
+  const protocol = getRequestProtocol(req, isLocal);
 
   if (req.query?.redirect_url) {
     return String(req.query.redirect_url);
@@ -42,8 +57,11 @@ export function resolveSsoCallbackUrl(req) {
 
 export function resolveRedirectPath(req) {
   const raw = req.query?.redirect || req.body?.redirect;
-  if (typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') && raw !== '/login') {
-    return raw;
+  if (typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//')) {
+    const pathname = raw.split(/[?#]/)[0];
+    if (pathname !== '/login' && pathname !== '/register') {
+      return raw;
+    }
   }
   return '/dashboard';
 }

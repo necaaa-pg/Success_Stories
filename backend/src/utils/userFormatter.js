@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { usersDb, membersDb } from '../db.js';
 import { mysqlDb } from '../mysql.js';
 
@@ -126,7 +127,7 @@ export async function findOrCreateSsoUser({ email, name }) {
   }
 
   const member = await findMemberProfileByEmail(cleanEmail);
-  const newId = `usr_sso_${Date.now()}`;
+  const newId = `usr_sso_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const fullName =
     (name && String(name).trim()) ||
     member?.basic?.name ||

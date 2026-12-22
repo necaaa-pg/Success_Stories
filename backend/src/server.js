@@ -1,23 +1,13 @@
+import './env.js';
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import multer from 'multer';
 import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// Load unified .env file from root (or local fallback)
-const rootEnvPath = path.resolve(__dirname, '../../.env');
-const localEnvPath = path.resolve(__dirname, '../.env');
-if (fs.existsSync(rootEnvPath)) {
-  dotenv.config({ path: rootEnvPath });
-}
-if (fs.existsSync(localEnvPath)) {
-  dotenv.config({ path: localEnvPath });
-}
 
 import authRoutes, { ssoCallbackHandler } from './routes/authRoutes.js';
 import successStoriesRoutes from '../sso/routes/successStories.routes.js';
@@ -57,6 +47,8 @@ app.use('/api/dashboard', successStoriesRoutes);
 app.use('/api/stories', successStoriesRoutes);
 app.use('/dashboard', successStoriesRoutes);
 app.use('/alumnimain/api/dashboard', successStoriesRoutes);
+app.use('/alumnimain/api/stories', successStoriesRoutes);
+app.use('/alumnimain/dashboard', successStoriesRoutes);
 app.all('/api/dashboard', redirectToDashboard);
 app.all('/alumnimain/api/dashboard', redirectToDashboard);
 app.all('/alumnimain/api/auth/sso/callback', ssoCallbackHandler);
@@ -169,10 +161,11 @@ if (fs.existsSync(distDir)) {
 // Global Error Handler
 app.use((err, req, res, next) => {
   console.error('Unhandled API Error:', err);
-  res.status(500).json({
+  const status = err.name === 'MulterError' ? 400 : (err.status || err.statusCode || 500);
+  res.status(status).json({
     success: false,
     error: err.message || 'Internal Server Error',
-    code: 'SERVER_ERROR'
+    code: err.code || (status === 400 ? 'BAD_REQUEST' : 'SERVER_ERROR')
   });
 });
 

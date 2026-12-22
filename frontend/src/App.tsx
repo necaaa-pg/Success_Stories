@@ -104,6 +104,8 @@ export function App() {
                   <Route path="/api/sso" element={<LoginPage />} />
                   <Route path="/api/auth/sso/callback" element={<LoginPage />} />
                   <Route path="/api/stories/sso" element={<LoginPage />} />
+                  <Route path="/api/stories/sso/callback" element={<LoginPage />} />
+                  <Route path="/api/stories/sso/newsite" element={<LoginPage />} />
                   <Route path="/api/dashboard" element={<LoginPage />} />
                   <Route path="/api/dashboard/sso" element={<LoginPage />} />
                   <Route path="/api/dashboard/sso/callback" element={<LoginPage />} />
@@ -112,6 +114,8 @@ export function App() {
                   <Route path="/alumnimain/api/dashboard/sso" element={<LoginPage />} />
                   <Route path="/alumnimain/api/dashboard/sso/callback" element={<LoginPage />} />
                   <Route path="/alumnimain/api/dashboard/sso/newsite" element={<LoginPage />} />
+                  <Route path="/alumnimain/api/stories/sso" element={<LoginPage />} />
+                  <Route path="/alumnimain/dashboard/sso" element={<LoginPage />} />
                   <Route path="/alumnimain/api/nec/sso/newsite" element={<LoginPage />} />
                   <Route path="/alumnimain/api/nec/sso" element={<LoginPage />} />
                   <Route path="/nec/sso/newsite" element={<LoginPage />} />

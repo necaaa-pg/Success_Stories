@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Mail, Lock, AlertCircle, ArrowRight, ShieldCheck, X, Key, Users } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { fetchJsonSafely, getApiBaseUrl, getApiUrl, isLocalhostEnv } from '../utils/api';
+import { fetchJsonSafely, getApiUrl } from '../utils/api';
 import { Logo } from '../components/common/Logo';
 
 declare global {
@@ -28,30 +28,44 @@ export const LoginPage: React.FC = () => {
 
   // Google OAuth Modal State
   const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const [googleEmailInput, setGoogleEmailInput] = useState('');
-  const [customClientIdInput, setCustomClientIdInput] = useState(() => localStorage.getItem('custom_google_client_id') || '');
-  const [googleModalTab, setGoogleModalTab] = useState<'oauth' | 'email'>('oauth');
+  const [customClientIdInput, setCustomClientIdInput] = useState(() => {
+    try {
+      return localStorage.getItem('custom_google_client_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [googleModalError, setGoogleModalError] = useState<string | null>(null);
+
+  const getSafeRedirectPath = (raw: string | null): string => {
+    if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
+      const pathname = raw.split(/[?#]/)[0];
+      if (pathname !== '/login' && pathname !== '/register') {
+        return raw;
+      }
+    }
+    return '/dashboard';
+  };
 
   // Check URL query parameters for OAuth & SSO callback results
   useEffect(() => {
+    let cancelled = false;
     const errorParam = searchParams.get('error');
     const tokenParam = searchParams.get('token') || searchParams.get('sso_token');
     const userParam = searchParams.get('user');
     const redirectParam = searchParams.get('redirect');
     const emailParam = searchParams.get('email');
-    const safeRedirect = redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//') && redirectParam !== '/login'
-      ? redirectParam
-      : '/dashboard';
+    const safeRedirect = getSafeRedirectPath(redirectParam);
 
     if (errorParam) {
-      setError(decodeURIComponent(errorParam));
+      // searchParams.get() is already URL-decoded; do not double-decode (throws on literal '%')
+      setError(errorParam);
     } else if (tokenParam && userParam) {
       try {
-        const userObj = JSON.parse(decodeURIComponent(userParam));
+        const userObj = JSON.parse(userParam);
         login(tokenParam, userObj);
         navigate(safeRedirect, { replace: true });
-      } catch (err) {
+      } catch {
         setError('Failed to process sign-in response.');
       }
     } else if (tokenParam && !userParam) {
@@ -63,6 +77,7 @@ export const LoginPage: React.FC = () => {
           headers: { Authorization: `Bearer ${tokenParam}` }
         })
           .then((res) => {
+            if (cancelled) return;
             if (res.ok && res.data?.user) {
               login(tokenParam, res.data.user);
               navigate(safeRedirect, { replace: true });
@@ -71,15 +86,19 @@ export const LoginPage: React.FC = () => {
             }
           })
           .catch(() => {
-            setError('Failed to verify SSO session with backend server.');
+            if (!cancelled) {
+              setError('Failed to verify SSO session with backend server.');
+            }
           })
           .finally(() => {
-            setSubmitting(false);
+            if (!cancelled) {
+              setSubmitting(false);
+            }
           });
       } else {
         // Raw Vaave JWE token arriving at frontend route: forward to backend SSO callback for decryption & JWT issuance
-        const backendBase = getApiBaseUrl() || (isLocalhostEnv() ? 'http://localhost:5000' : '');
-        window.location.href = `${backendBase}/api/auth/sso/callback?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(safeRedirect)}` : ''}`;
+        const callbackPath = `/api/auth/sso/callback?token=${encodeURIComponent(tokenParam)}${redirectParam ? `&redirect=${encodeURIComponent(safeRedirect)}` : ''}`;
+        window.location.href = getApiUrl(callbackPath);
       }
     } else if (emailParam) {
       // Do not mint authenticated sessions from an unverified Base64 email query parameter
@@ -89,6 +108,10 @@ export const LoginPage: React.FC = () => {
       // Direct visits to SSO paths without token/error params redirect cleanly to the dashboard
       navigate(safeRedirect, { replace: true });
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [searchParams, location.pathname, login, navigate]);
 
   const isAuthenticatingSso = Boolean(searchParams.get('token') || searchParams.get('sso_token')) && !error;
@@ -100,7 +123,7 @@ export const LoginPage: React.FC = () => {
   const redirectAfterLogin = (role?: string) => {
     const redirectParam = searchParams.get('redirect');
     if (redirectParam) {
-      navigate(redirectParam);
+      navigate(getSafeRedirectPath(redirectParam));
     } else if (role === 'ADMIN') {
       navigate('/admin');
     } else {
@@ -266,36 +289,6 @@ export const LoginPage: React.FC = () => {
 
   const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-
-  const handleGoogleEmailSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!googleEmailInput || !googleEmailInput.includes('@')) {
-      setGoogleModalError('Please enter a valid Google email address.');
-      return;
-    }
-
-    setGoogleModalError(null);
-    setGoogleSubmitting(true);
-
-    try {
-      const res = await fetchJsonSafely('/api/auth/google', {
-        method: 'POST',
-        body: JSON.stringify({ email: googleEmailInput.trim() })
-      });
-
-      if (res.ok && res.data?.token && res.data?.user) {
-        setShowGoogleModal(false);
-        login(res.data.token, res.data.user);
-        redirectAfterLogin(res.data.user.role);
-      } else {
-        setGoogleModalError(res.data?.error || 'Unable to sign in with Google email.');
-      }
-    } catch (err) {
-      setGoogleModalError('Network error during Google authentication.');
-    } finally {
-      setGoogleSubmitting(false);
-    }
-  };
 
   const fillAdminCredentials = () => {
     setFormData({ email: 'admin@successstory.com', password: 'admin123' });
@@ -514,28 +507,6 @@ export const LoginPage: React.FC = () => {
               <h3 className="font-bold text-base text-slate-900 leading-tight">Google Sign-In Options</h3>
             </div>
 
-            {/* Modal Navigation Tabs */}
-            <div className="flex bg-slate-50 p-1 rounded-lg border border-slate-200">
-              <button
-                type="button"
-                onClick={() => { setGoogleModalTab('oauth'); setGoogleModalError(null); }}
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                  googleModalTab === 'oauth' ? 'bg-white text-primary shadow-xs' : 'text-slate-500 hover:text-primary'
-                }`}
-              >
-                OAuth 2.0
-              </button>
-              <button
-                type="button"
-                onClick={() => { setGoogleModalTab('email'); setGoogleModalError(null); }}
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
-                  googleModalTab === 'email' ? 'bg-white text-primary shadow-xs' : 'text-slate-500 hover:text-primary'
-                }`}
-              >
-                Google Email
-              </button>
-            </div>
-
             {googleModalError && (
               <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-600 text-xs font-semibold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -543,75 +514,42 @@ export const LoginPage: React.FC = () => {
               </div>
             )}
 
-            {/* TAB 1: Google OAuth 2.0 Client ID */}
-            {googleModalTab === 'oauth' && (
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGoogleSubmitting(true);
-                    window.location.href = getApiUrl('/api/auth/google?redirect=true');
-                  }}
-                  className="w-full py-2.5 bg-primary hover:bg-primary-hover text-white font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-                >
-                  <span>Sign In via Official Google OAuth (Redirect)</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+            {/* Google OAuth 2.0 Client ID */}
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setGoogleSubmitting(true);
+                  window.location.href = getApiUrl('/api/auth/google?redirect=true');
+                }}
+                className="w-full py-2.5 bg-primary hover:bg-primary-hover text-white font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+              >
+                <span>Sign In via Official Google OAuth (Redirect)</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
 
-                <div className="relative my-2 flex items-center justify-center">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-slate-200" />
-                  </div>
-                  <div className="relative bg-white px-2 text-[10px] font-bold text-slate-400 uppercase">
-                    OR CUSTOM CLIENT ID
-                  </div>
+              <div className="relative my-2 flex items-center justify-center">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-slate-200" />
                 </div>
-
-                <form onSubmit={handleCustomClientIdSubmit} className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-900 mb-1">
-                      Custom Google OAuth Client ID
-                    </label>
-                    <div className="relative">
-                      <Key className="w-4 h-4 text-primary absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        required
-                        placeholder="123456789-abc.apps.googleusercontent.com"
-                        value={customClientIdInput}
-                        onChange={(e) => setCustomClientIdInput(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-md text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={googleSubmitting}
-                    className="w-full py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-2xs"
-                  >
-                    <span>{googleSubmitting ? 'Opening...' : 'Connect with Custom Client ID'}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </form>
+                <div className="relative bg-white px-2 text-[10px] font-bold text-slate-400 uppercase">
+                  OR CUSTOM CLIENT ID
+                </div>
               </div>
-            )}
 
-            {/* TAB 2: Google Email Login */}
-            {googleModalTab === 'email' && (
-              <form onSubmit={handleGoogleEmailSubmit} className="space-y-3">
+              <form onSubmit={handleCustomClientIdSubmit} className="space-y-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-900 mb-1">
-                    Google Email Address
+                    Custom Google OAuth Client ID
                   </label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-primary absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Key className="w-4 h-4 text-primary absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
-                      type="email"
+                      type="text"
                       required
-                      placeholder="yourname@gmail.com"
-                      value={googleEmailInput}
-                      onChange={(e) => setGoogleEmailInput(e.target.value)}
+                      placeholder="123456789-abc.apps.googleusercontent.com"
+                      value={customClientIdInput}
+                      onChange={(e) => setCustomClientIdInput(e.target.value)}
                       className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-md text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
                     />
                   </div>
@@ -620,13 +558,13 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={googleSubmitting}
-                  className="w-full py-2 bg-primary hover:bg-primary-hover text-white font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-2xs"
+                  className="w-full py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-2xs"
                 >
-                  <span>{googleSubmitting ? 'Authenticating...' : 'Sign in with Google Email'}</span>
+                  <span>{googleSubmitting ? 'Opening...' : 'Connect with Custom Client ID'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </form>
-            )}
+            </div>
 
           </div>
         </div>
